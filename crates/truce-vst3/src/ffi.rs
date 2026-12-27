@@ -35,6 +35,9 @@ pub struct Vst3PluginDescriptor {
     /// maps `1` to `kBusType_Aux` in `getBusInfo`.
     pub input_bus_kinds: *const u8,
     pub output_bus_kinds: *const u8,
+    /// Declared name of each output bus, an array of length
+    /// `num_output_buses`.
+    pub output_bus_names: *const *const c_char,
     /// Number of MIDI output ports (event output buses). `0` disables
     /// output events entirely - the host never allocates
     /// `ProcessData::outputEvents` and the drain loop after `process()`

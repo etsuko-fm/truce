@@ -4,6 +4,7 @@ Notable changes per release.
 
 ## Unreleased
 
+- VST3: output buses report their declared names instead of "Output".
 - AU v2 & AU v3: output buses after the first become extra output elements / `AUAudioUnitBus` instances, each with its own fixed-width stream format and display name (`kAudioUnitProperty_ElementName` on AU v2, `AUAudioUnitBus.name` on AU v3). A plug-in that declares a stereo main plus auxiliary outputs (drum direct outs, stems) now gets them routable in AU hosts, as it already did on CLAP and VST3; before, AU exposed one output bus and the auxiliary channels never reached the host. The plug-in still runs once per block: every bus the host pulls for the same sample time is served from that block. Plug-ins with a single output bus are unchanged. Bumps `TRUCE_AU_ABI_VERSION` to v9 so older binaries are safely gated in AU v3 appex templates.
 - Examples: `truce-example-multiout`, three synthesised drums with a stereo mix and a pre-fader mono output per drum.
 

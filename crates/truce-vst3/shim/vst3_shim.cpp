@@ -275,6 +275,8 @@ struct Vst3PluginDescriptor {
      * num_input_buses / num_output_buses. */
     const uint8_t* input_bus_kinds;
     const uint8_t* output_bus_kinds;
+    /* The declared name of each output bus. Length num_output_buses. */
+    const char* const* output_bus_names;
     /* Number of MIDI output ports (event output buses). Zero means the
      * host never allocates `ProcessData::outputEvents`, so the drain
      * loop after process() has nowhere to push and is a no-op. */
@@ -1115,7 +1117,7 @@ public:
                 : 0;
             const bool aux = kinds && kinds[index] != 0;
             const char* nm = (dir == kInput) ? (aux ? "Sidechain" : "Input")
-                                             : "Output";
+                                             : g_desc->output_bus_names[index];
             str_to_char16(bus->name, nm, 128);
             bus->busType = aux ? kAux : kMain;
             bus->flags = 1;

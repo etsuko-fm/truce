@@ -559,6 +559,22 @@ fn descriptor_buses<P: PluginExport>() -> (u32, u32, *const u8, *const u8) {
     )
 }
 
+/// Leak the output bus names of the plugin's first declared layout.
+fn leak_output_bus_names<P: PluginExport>() -> *const *const c_char {
+    let first = P::bus_layouts().into_iter().next().unwrap_or_default();
+    let names: Vec<*const c_char> = first
+        .outputs
+        .iter()
+        .map(|b| {
+            CString::new(b.name)
+                .unwrap_or_default()
+                .into_raw()
+                .cast_const()
+        })
+        .collect();
+    Box::leak(names.into_boxed_slice()).as_ptr()
+}
+
 /// Leak the per-bus kind bytes of a bus list (`0` = Main, `1` = Sidechain)
 /// to `'static` for the descriptor's raw pointer.
 fn leak_bus_kinds(buses: &[BusConfig]) -> &'static [u8] {
@@ -2659,6 +2675,7 @@ fn register_vst3_inner<P: PluginExport>(num_inputs: u32, num_outputs: u32) {
         num_output_buses,
         input_bus_kinds,
         output_bus_kinds,
+        output_bus_names: leak_output_bus_names::<P>(),
         midi_output_ports,
         midi_input_ports,
         supports_f64: i32::from(<P as PluginRuntime>::Sample::IS_F64),
