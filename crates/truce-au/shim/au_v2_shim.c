@@ -39,6 +39,7 @@ typedef struct {
     AudioStreamBasicDescription auxFormat[16];
     Float64 lastRenderSampleTime;
     Boolean renderedOnce;
+    UInt32 lastRenderFrames;
     double sampleRate;
     UInt32 maxFramesPerSlice;
     Boolean initialized;
@@ -569,6 +570,7 @@ static OSStatus au_v2_reset(void *self_, AudioUnitScope scope, AudioUnitElement 
     if (g_callbacks && inst->rustCtx)
         g_callbacks->reset(inst->rustCtx, inst->sampleRate, inst->maxFramesPerSlice);
     inst->midiCount = 0;
+    inst->renderedOnce = false;
     return noErr;
 }
 
@@ -2058,11 +2060,18 @@ static OSStatus au_v2_render(void *self_,
 
     Boolean timeValid = inTimeStamp && (inTimeStamp->mFlags & kAudioTimeStampSampleTimeValid);
     Boolean fresh = !inst->renderedOnce || !timeValid
-        || inTimeStamp->mSampleTime != inst->lastRenderSampleTime;
+        || inTimeStamp->mSampleTime != inst->lastRenderSampleTime
+        || inFrameCount != inst->lastRenderFrames;
     if (inBusNumber == 0 && fresh) {
         OSStatus e = au_v2_render_main(self_, ioFlags, inTimeStamp, 0, inFrameCount, ioData);
+        // Keep a copy for a second pull of this element at the same time.
+        for (uint32_t c = 0; e == noErr && c < ioData->mNumberBuffers && c < 32; c++)
+            if (ioData->mBuffers[c].mData && inst->outputBuffers[c]
+                    && ioData->mBuffers[c].mData != inst->outputBuffers[c])
+                memcpy(inst->outputBuffers[c], ioData->mBuffers[c].mData, inFrameCount * sizeof(float));
         inst->lastRenderSampleTime = timeValid ? inTimeStamp->mSampleTime : -1.0;
-        inst->renderedOnce = true;
+        inst->lastRenderFrames = inFrameCount;
+        inst->renderedOnce = e == noErr;
         return e;
     }
     if (fresh) {
@@ -2080,6 +2089,7 @@ static OSStatus au_v2_render(void *self_,
         OSStatus e = au_v2_render_main(self_, &f, inTimeStamp, 0, inFrameCount, (AudioBufferList *)&abl);
         if (e != noErr) return e;
         inst->lastRenderSampleTime = timeValid ? inTimeStamp->mSampleTime : -1.0;
+        inst->lastRenderFrames = inFrameCount;
         inst->renderedOnce = true;
     }
     uint32_t numIn = g_descriptor->num_inputs > 0 ? inst->inputFormat.mChannelsPerFrame : 0;

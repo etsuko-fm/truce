@@ -1478,8 +1478,15 @@ public:
                 uint32_t bch = nch <= 0 ? 0u : (uint32_t)nch;
                 const bool nullArr =
                     use64 ? (bus.channelBuffers64 == nullptr) : (bus.channelBuffers32 == nullptr);
-                for (uint32_t c = 0; c < bch && numOut < kMaxProcChannels; c++, numOut++)
-                    outPtrs[numOut] = nullArr ? nullptr
+                // Every bus takes its negotiated width, also one that the
+                // host passes with fewer channels, so later buses keep
+                // their place in the flat array.
+                const uint32_t width =
+                    (g_cb->layout_bus_channels && b < (int32)g_desc->num_output_buses)
+                        ? g_cb->layout_bus_channels(cur_layout, 1, (uint32_t)b)
+                        : bch;
+                for (uint32_t c = 0; c < width && numOut < kMaxProcChannels; c++, numOut++)
+                    outPtrs[numOut] = (nullArr || c >= bch) ? nullptr
                                       : use64 ? (void*)bus.channelBuffers64[c]
                                               : (void*)bus.channelBuffers32[c];
             }
