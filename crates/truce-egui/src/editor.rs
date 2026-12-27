@@ -347,6 +347,10 @@ fn unpack_size(packed: u64) -> (u32, u32) {
 /// reflow.
 const GUI_THREAD_BLOCKS_ON_GPU: bool = cfg!(not(target_os = "windows"));
 
+/// Whether a drag of the window paints while the size keeps changing.
+/// Each applied size is then painted before the next one is applied.
+const PAINTS_DURING_RESIZE: bool = cfg!(target_os = "macos");
+
 /// Ceiling on how long a pending resize may be debounced during a
 /// continuous drag (see `EguiWindowHandler::resize_seen`). ~4
 /// reconfigures per second is what the slowest measured driver path
@@ -489,6 +493,9 @@ struct EguiWindowHandler<P: Params + ?Sized> {
     /// resize applied). Painting is suppressed until this is at least
     /// [`RESIZE_SETTLE`] ago - see that constant for why.
     last_size_change: Option<std::time::Instant>,
+    /// Whether the applied size has not been painted yet. Only set where
+    /// [`PAINTS_DURING_RESIZE`].
+    resize_unpainted: bool,
     /// Paces paints to the compositor's measured consumption rate so
     /// a repaint-heavy editor (meters) can't park the host's GUI
     /// thread in the swapchain acquire - see
@@ -928,7 +935,7 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
             // callback (Metal layer mid-resize). The next `on_frame` tick
             // picks up the freshly-sized surface.
             let pending = unpack_size(self.pending_size.load(Ordering::Relaxed));
-            if pending != self.size && pending.0 > 0 && pending.1 > 0 {
+            if pending != self.size && pending.0 > 0 && pending.1 > 0 && !self.resize_unpainted {
                 // Debounce a live drag: only pay the swapchain
                 // reconfigure (a blocking driver wait, see
                 // `resize_seen`) once the size has held still for a
@@ -947,7 +954,8 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
                 if self.resize_burst_start.is_none() {
                     self.resize_burst_start = Some(std::time::Instant::now());
                 }
-                if GUI_THREAD_BLOCKS_ON_GPU && !stable && !deadline_passed {
+                if GUI_THREAD_BLOCKS_ON_GPU && !PAINTS_DURING_RESIZE && !stable && !deadline_passed
+                {
                     return;
                 }
                 self.resize_burst_start = None;
@@ -988,6 +996,7 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
                 // The freshly-sized surface must be painted next frame
                 // regardless of the idle gate.
                 self.force_paint = true;
+                self.resize_unpainted = PAINTS_DURING_RESIZE;
                 return;
             }
             // No divergent pending size: the host either never resized
@@ -1001,6 +1010,7 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
             // the first tick past the window. Windows paints straight
             // through (the render thread absorbs any stall).
             if GUI_THREAD_BLOCKS_ON_GPU
+                && !PAINTS_DURING_RESIZE
                 && self
                     .last_size_change
                     .is_some_and(|t| t.elapsed() < RESIZE_SETTLE)
@@ -1015,7 +1025,7 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
             // frames the compositor can't take, so pacing there only
             // adds latency (a resize-time acquire stall inflates the
             // pace estimate for seconds).
-            if GUI_THREAD_BLOCKS_ON_GPU && self.pacer.should_hold() {
+            if GUI_THREAD_BLOCKS_ON_GPU && !self.resize_unpainted && self.pacer.should_hold() {
                 return;
             }
             // The render thread paints asynchronously, so `painter_paint`
@@ -1044,6 +1054,8 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
             if !self.should_paint() {
                 return;
             }
+            // A frame that the surface refuses must not hold back the next size.
+            self.resize_unpainted = false;
             let (repaint_delay, painted) = self.run_frame(window);
             self.pacer.record_acquire(self.painter_acquire_wait());
             if painted {
@@ -1686,6 +1698,7 @@ impl<P: Params + 'static> Editor for EguiEditor<P> {
                     resize_seen: (0, 0),
                     resize_burst_start: None,
                     last_size_change: None,
+                    resize_unpainted: false,
                     pacer: truce_gui::PaintPacer::default(),
                     last_resize_phys: (0, 0),
                     last_resize_fitted: (0, 0),

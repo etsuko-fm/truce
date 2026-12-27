@@ -2260,13 +2260,10 @@ unsafe extern "C" fn cb_gui_open<P: PluginExport>(
                         }),
                         request_resize: Box::new(move |w, h| {
                             // AU v2 has no host-driven resize API: the
-                            // host observes the plug-in's NSView frame
-                            // via AppKit and updates its container in
-                            // response. So `ctx.request_resize` here
-                            // routes back into the editor's own
-                            // `set_size`, which resizes the baseview
-                            // NSView; AppKit propagates the frame
-                            // change to the host as a notification.
+                            // host observes the frame of the plug-in's
+                            // view and updates its window in response.
+                            // `set_size` resizes the baseview NSView,
+                            // and the container then takes that size.
                             //
                             // SAFETY: `ctx_raw` points at the live
                             // `AuInstance<P>`. The closure runs on the
@@ -2284,13 +2281,18 @@ unsafe extern "C" fn cb_gui_open<P: PluginExport>(
                             // the cell is free (the common editor-loop path)
                             // and otherwise stashes it for `cb_gui_get_size` to
                             // apply on the next size query.
-                            if let Some(mut gui) = gui_try_enter(inst) {
+                            let applied = if let Some(mut gui) = gui_try_enter(inst) {
                                 gui.editor.as_mut().is_some_and(|e| e.set_size(w, h))
                             } else {
                                 inst.pending_resize
                                     .store((u64::from(w) << 32) | u64::from(h), Ordering::Relaxed);
                                 true
+                            };
+                            #[cfg(target_os = "macos")]
+                            if applied {
+                                truce_au_v2_view_resized(ctx_raw.as_ptr().cast_mut().cast());
                             }
+                            applied
                         }),
                         get_param: Box::new(move |id| {
                             params_for_get.get_normalized(id).unwrap_or(0.0)
@@ -2441,6 +2443,8 @@ unsafe extern "C" {
     fn truce_au_v2_host_set_param(ctx: *mut std::ffi::c_void, param_id: u32, value: f32);
     fn truce_au_v2_host_begin_param_gesture(ctx: *mut std::ffi::c_void, param_id: u32);
     fn truce_au_v2_host_end_param_gesture(ctx: *mut std::ffi::c_void, param_id: u32);
+    /// Makes the views of an instance take the new size of its editor.
+    fn truce_au_v2_view_resized(ctx: *mut std::ffi::c_void);
     fn truce_au_v2_host_latency_changed(ctx: *mut std::ffi::c_void);
 }
 

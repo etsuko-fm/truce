@@ -46,13 +46,29 @@ extern int truce_au_v2_ctx_alive(void *ctx, uint64_t token);
 #define TRUCE_AU_FIXED_CONTAINER_NAME TruceAuFixedContainer
 #endif
 
+/// Posted when the plugin has resized the editor of the instance in `ctx`.
+static NSString *const kTruceEditorResized = @"TruceAUv2EditorResized";
+static NSString *const kTruceContextKey = @"ctx";
+
+/// Makes the views of an instance take the new size of its editor. The post is
+/// deferred, so the host does not lay out its window while the editor draws.
+void truce_au_v2_view_resized(void *ctx) {
+    NSValue *key = [NSValue valueWithPointer:ctx];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:kTruceEditorResized
+                                                            object:nil
+                                                          userInfo:@{kTruceContextKey : key}];
+    });
+}
+
 /// Fixed-size container the host parents the editor into. AU v2
 /// has no standardised host-driven resize protocol, and the major
 /// hosts (Logic, REAPER, Ableton, Cubase) each interpret view
 /// sizing slightly differently. We sidestep the whole mess by
 /// pinning the container to the editor's natural size from
 /// `gui_get_size` and ignoring any attempt by the host to resize
-/// us. Use AU v3 (or CLAP / VST3 / LV2) for resizable editors.
+/// us. A size that the plugin asks for is applied, and hosts follow
+/// the frame of this view. Use AU v3 (or CLAP / VST3 / LV2) for resizable editors.
 @interface TRUCE_AU_FIXED_CONTAINER_NAME : NSView
 @property(nonatomic, assign) void *rustCtx;
 /// Registration token of `rustCtx` (see `truce_au_v2_ctx_token`).
@@ -92,6 +108,15 @@ extern int truce_au_v2_ctx_alive(void *ctx, uint64_t token);
         }
     }
     [super setFrameSize:newSize];
+}
+
+// Take the new size after `truce_au_v2_view_resized`. `setFrameSize:`
+// reads it from the editor, and posts the frame change that hosts observe.
+- (void)editorResized:(NSNotification *)note {
+    NSValue *key = note.userInfo[kTruceContextKey];
+    if (key.pointerValue == self.rustCtx && [self ctxLive]) {
+        [self setFrameSize:self.frame.size];
+    }
 }
 
 // Drive `Editor::idle` ~60fps on the UI thread while the view is on screen
@@ -191,6 +216,10 @@ extern int truce_au_v2_ctx_alive(void *ctx, uint64_t token);
     container.rustCtx = ctx;
     container.ctxToken = truce_au_v2_ctx_token(ctx);
     container.callbacks = cb;
+    [[NSNotificationCenter defaultCenter] addObserver:container
+                                             selector:@selector(editorResized:)
+                                                 name:kTruceEditorResized
+                                               object:nil];
     // `gui_open` runs once the host puts the view in a window
     // (`viewDidMoveToWindow`).
     return container;
