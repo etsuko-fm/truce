@@ -4,6 +4,7 @@ Notable changes per release.
 
 ## Unreleased
 
+- egui: the pointer takes the shape the UI asks for (`on_hover_cursor`, `set_cursor_icon`); before, it stayed an arrow.
 - VST3: output buses report their declared names instead of "Output".
 - VST3: an output bus that the host passes without channels no longer moves the audio of later buses to earlier ones.
 - AU v2: a reset, a failed render or another frame count no longer replays the previous block on a multi-output plug-in.

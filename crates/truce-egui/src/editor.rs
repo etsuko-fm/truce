@@ -439,6 +439,8 @@ struct EguiWindowHandler<P: Params + ?Sized> {
     /// without the editor and baseview fighting over the scale.
     host_driven_scale: bool,
     last_cursor_pos: egui::Pos2,
+    /// The pointer shape that the window has, `None` before the first frame.
+    last_cursor: Option<baseview::MouseCursor>,
     /// Raised by the renderer's device-lost callback (or a swallowed render
     /// panic). Polled in `on_frame`, which rebuilds the renderer + recreates
     /// the `egui::Context` so the font atlas re-uploads to the fresh device.
@@ -517,6 +519,46 @@ struct EguiWindowHandler<P: Params + ?Sized> {
     /// `last_resize_phys` is its authoritative window extent; otherwise the
     /// pending came from `set_size` and `last_resize_phys` is stale.
     last_resize_fitted: (u32, u32),
+}
+
+/// Returns the window's pointer shape for the one egui asks for.
+fn cursor_of(icon: egui::CursorIcon) -> baseview::MouseCursor {
+    use baseview::MouseCursor;
+    use egui::CursorIcon;
+    match icon {
+        CursorIcon::Default => MouseCursor::Default,
+        CursorIcon::None => MouseCursor::Hidden,
+        CursorIcon::ContextMenu | CursorIcon::Help => MouseCursor::Help,
+        CursorIcon::PointingHand => MouseCursor::Hand,
+        CursorIcon::Progress => MouseCursor::PtrWorking,
+        CursorIcon::Wait => MouseCursor::Working,
+        CursorIcon::Cell => MouseCursor::Cell,
+        CursorIcon::Crosshair => MouseCursor::Crosshair,
+        CursorIcon::Text => MouseCursor::Text,
+        CursorIcon::VerticalText => MouseCursor::VerticalText,
+        CursorIcon::Alias => MouseCursor::Alias,
+        CursorIcon::Copy => MouseCursor::Copy,
+        CursorIcon::Move | CursorIcon::Grab => MouseCursor::Move,
+        CursorIcon::NoDrop | CursorIcon::NotAllowed => MouseCursor::NotAllowed,
+        CursorIcon::Grabbing => MouseCursor::HandGrabbing,
+        CursorIcon::AllScroll => MouseCursor::AllScroll,
+        CursorIcon::ResizeHorizontal => MouseCursor::EwResize,
+        CursorIcon::ResizeNeSw => MouseCursor::NeswResize,
+        CursorIcon::ResizeNwSe => MouseCursor::NwseResize,
+        CursorIcon::ResizeVertical => MouseCursor::NsResize,
+        CursorIcon::ResizeEast => MouseCursor::EResize,
+        CursorIcon::ResizeSouthEast => MouseCursor::SeResize,
+        CursorIcon::ResizeSouth => MouseCursor::SResize,
+        CursorIcon::ResizeSouthWest => MouseCursor::SwResize,
+        CursorIcon::ResizeWest => MouseCursor::WResize,
+        CursorIcon::ResizeNorthWest => MouseCursor::NwResize,
+        CursorIcon::ResizeNorth => MouseCursor::NResize,
+        CursorIcon::ResizeNorthEast => MouseCursor::NeResize,
+        CursorIcon::ResizeColumn => MouseCursor::ColResize,
+        CursorIcon::ResizeRow => MouseCursor::RowResize,
+        CursorIcon::ZoomIn => MouseCursor::ZoomIn,
+        CursorIcon::ZoomOut => MouseCursor::ZoomOut,
+    }
 }
 
 impl<P: Params + ?Sized> EguiWindowHandler<P> {
@@ -811,6 +853,12 @@ impl<P: Params + ?Sized> EguiWindowHandler<P> {
                 }
             }
             None => self.last_ui_panic = None,
+        }
+
+        let cursor = cursor_of(output.platform_output.cursor_icon);
+        if self.last_cursor != Some(cursor) {
+            self.last_cursor = Some(cursor);
+            window.set_mouse_cursor(cursor);
         }
 
         let repaint_delay = output
@@ -1682,6 +1730,7 @@ impl<P: Params + 'static> Editor for EguiEditor<P> {
                     last_applied_scale: scale,
                     host_driven_scale,
                     last_cursor_pos: egui::Pos2::ZERO,
+                    last_cursor: None,
                     device_lost,
                     font,
                     visuals: handler_visuals,
@@ -1831,6 +1880,25 @@ impl<P: Params + ?Sized> Drop for EguiEditor<P> {
         // `P: Sized` while this `Drop` must match the struct's `?Sized`.)
         if let Some(mut window) = self.window.take() {
             window.close();
+        }
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::cursor_of;
+    use baseview::MouseCursor;
+    use egui::CursorIcon;
+
+    #[test]
+    fn egui_shapes_map_to_window_shapes() {
+        for (icon, cursor) in [
+            (CursorIcon::Default, MouseCursor::Default),
+            (CursorIcon::PointingHand, MouseCursor::Hand),
+            (CursorIcon::ResizeHorizontal, MouseCursor::EwResize),
+            (CursorIcon::ResizeVertical, MouseCursor::NsResize),
+        ] {
+            assert_eq!(cursor_of(icon), cursor);
         }
     }
 }
