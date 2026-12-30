@@ -1595,6 +1595,7 @@ unsafe extern "C" fn cb_factory_preset_load<P: PluginExport>(
         let Some(deserialized) = load_preset_file(&entry.path, inst.plugin_id_hash) else {
             return 0;
         };
+        let deserialized = state::with_upgraded_params::<P>(deserialized);
         let deserialized = state::with_default_extra::<P>(deserialized);
         // Same apply path as cb_state_load: params synchronously on
         // the host thread, the custom state published and handed to

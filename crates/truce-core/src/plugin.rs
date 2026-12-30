@@ -205,6 +205,22 @@ pub trait PluginRuntime: Send + 'static {
         None
     }
 
+    /// Convert the parameter values of this plugin's own stored state before
+    /// they are applied, for a state that an earlier version saved.
+    ///
+    /// A restore ignores a value whose id isn't registered, so this is where
+    /// a plugin that merged, split or re-ranged a parameter moves the old
+    /// value to its new id. `params` holds each stored id with its plain
+    /// value. It runs on the host thread for every restore, also for a state
+    /// that already has the current ids.
+    ///
+    /// Default: no change.
+    fn upgrade_params(_params: &mut Vec<(u32, f64)>)
+    where
+        Self: Sized,
+    {
+    }
+
     /// Processing latency in samples. Host uses this for delay compensation.
     /// Return 0 if the plugin adds no latency (default).
     fn latency(&self) -> u32 {

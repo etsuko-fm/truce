@@ -273,6 +273,13 @@ impl<P: Params + Default + 'static, L: PluginLogicCore<S, Params = P> + 'static,
         <L as PluginLogicCore<S>>::migrate_state(foreign)
     }
 
+    fn upgrade_params(params: &mut Vec<(u32, f64)>)
+    where
+        Self: Sized,
+    {
+        <L as PluginLogicCore<S>>::upgrade_params(params);
+    }
+
     fn default_extra() -> Option<Vec<u8>>
     where
         Self: Sized,
@@ -473,6 +480,13 @@ macro_rules! export_static {
                 data: &[u8],
             ) -> Result<(), $crate::__macro_deps::truce_core::state::StateLoadError> {
                 self.inner.load_state(data)
+            }
+
+            fn upgrade_params(params: &mut Vec<(u32, f64)>)
+            where
+                Self: Sized,
+            {
+                <$logic as $crate::__macro_deps::truce_plugin::PluginLogicCore<Sample>>::upgrade_params(params);
             }
 
             fn default_extra() -> Option<Vec<u8>>

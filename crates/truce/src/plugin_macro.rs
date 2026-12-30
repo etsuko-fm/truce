@@ -422,6 +422,13 @@ macro_rules! __plugin_hot_reload {
                 self.inner.load_state(data)
             }
 
+            fn upgrade_params(params: &mut Vec<(u32, f64)>)
+            where
+                Self: Sized,
+            {
+                <$logic as $crate::__reexport::truce_plugin::PluginLogicCore<Sample>>::upgrade_params(params);
+            }
+
             fn default_extra() -> Option<Vec<u8>>
             where
                 Self: Sized,

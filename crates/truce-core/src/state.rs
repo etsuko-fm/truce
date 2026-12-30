@@ -181,12 +181,23 @@ pub fn with_default_extra<P: crate::plugin::PluginRuntime>(
     state
 }
 
+/// Let the plugin convert the parameter values that an earlier version of
+/// it stored. See [`crate::plugin::PluginRuntime::upgrade_params`].
+#[must_use]
+pub fn with_upgraded_params<P: crate::plugin::PluginRuntime>(
+    mut state: DeserializedState,
+) -> DeserializedState {
+    P::upgrade_params(&mut state.params);
+    state
+}
+
 /// Parse a host-supplied state blob and, when it isn't this plugin's
 /// envelope, offer it to the plugin's
 /// [`crate::plugin::PluginRuntime::migrate_state`] hook. One routing
 /// point for every format wrapper's state callback:
 ///
-/// - a matching envelope loads as always;
+/// - a matching envelope loads after
+///   [`crate::plugin::PluginRuntime::upgrade_params`];
 /// - foreign bytes ([`StateParse::NotAnEnvelope`]) and renamed-plugin
 ///   envelopes ([`StateParse::WrongPlugin`]) go to `migrate_state`;
 /// - a future envelope version and a corrupt envelope fail the load
@@ -205,7 +216,7 @@ pub fn parse_or_migrate<P: PluginExport>(
     source_key: Option<&str>,
 ) -> Option<DeserializedState> {
     let parsed = match truce_utils::state::parse_state(data, expected_plugin_id) {
-        StateParse::Ok(state) => Some(state),
+        StateParse::Ok(state) => Some(with_upgraded_params::<P>(state)),
         StateParse::NotAnEnvelope => P::migrate_state(&ForeignState::Raw {
             format,
             source_key,
@@ -346,7 +357,8 @@ pub fn restore_plugin<P: PluginExport>(plugin: &mut P, bytes: &[u8]) -> Result<(
     let preset = truce_utils::preset::parse_preset_file(bytes).map(|(_, envelope)| envelope);
     let bytes = preset.as_deref().unwrap_or(bytes);
     let id = hash_plugin_id(P::info().clap_id);
-    let s = with_default_extra::<P>(deserialize_state(bytes, id).ok_or(RestoreError::Invalid)?);
+    let s = deserialize_state(bytes, id).ok_or(RestoreError::Invalid)?;
+    let s = with_default_extra::<P>(with_upgraded_params::<P>(s));
     plugin.params().restore_values(&s.params);
     plugin.params().load_persist(&s.persist);
     if let Some(extra) = s.extra {

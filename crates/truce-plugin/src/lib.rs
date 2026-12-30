@@ -153,6 +153,11 @@ pub trait PluginLogicCore<S: Sample = f32>: 'static {
         let _ = foreign;
         None
     }
+    /// Convert the stored parameter values of an earlier version. See
+    /// [`PluginLogic::upgrade_params`].
+    fn upgrade_params(params: &mut Vec<(u32, f64)>) {
+        let _ = params;
+    }
     fn state_changed(state: &mut Self::DspState, params: &Self::Params) {
         let _ = (state, params);
     }
@@ -467,6 +472,20 @@ macro_rules! plugin_logic_leaf_trait {
                 None
             }
 
+            /// Convert the parameter values of this plugin's own stored state before
+            /// they are applied, for a state that an earlier version saved.
+            ///
+            /// A restore ignores a value whose id isn't registered, so this is where
+            /// a plugin that merged, split or re-ranged a parameter moves the old
+            /// value to its new id. `params` holds each stored id with its plain
+            /// value. It runs on the host thread for every restore, also for a state
+            /// that already has the current ids.
+            ///
+            /// Default: no change.
+            fn upgrade_params(params: &mut Vec<(u32, f64)>) {
+                let _ = params;
+            }
+
             /// Called on the audio thread immediately after
             /// [`Self::load_state`] returns. Invalidate or recompute any
             /// caches in `state` that the next `process()` reads. Default:
@@ -662,6 +681,12 @@ macro_rules! pure_plugin_leaf_trait {
                 context: &mut crate::__plugin_logic_deps::ProcessContext,
             ) -> crate::__plugin_logic_deps::ProcessStatus;
 
+            /// Convert the stored parameter values of an earlier version.
+            /// Same contract as the stateful leaf's `upgrade_params`.
+            fn upgrade_params(params: &mut Vec<(u32, f64)>) {
+                let _ = params;
+            }
+
             /// Translate foreign state into truce shape. Same contract
             /// as the stateful leaf's `migrate_state` - a stateless
             /// plugin may still inherit params from a previous
@@ -708,6 +733,10 @@ macro_rules! pure_plugin_leaf_trait {
                 context: &mut crate::__plugin_logic_deps::ProcessContext,
             ) -> crate::__plugin_logic_deps::ProcessStatus {
                 <T as $name>::process(params, buffer, events, context)
+            }
+
+            fn upgrade_params(params: &mut Vec<(u32, f64)>) {
+                <T as $name>::upgrade_params(params);
             }
 
             fn migrate_state(
@@ -920,6 +949,10 @@ macro_rules! plugin_logic_bridge {
 
             fn state_changed(state: &mut Self::DspState, params: &Self::Params) {
                 <Self as $leaf>::state_changed(state, params);
+            }
+
+            fn upgrade_params(params: &mut Vec<(u32, f64)>) {
+                <Self as $leaf>::upgrade_params(params);
             }
 
             fn migrate_state(foreign: &ForeignState) -> Option<MigratedState> {
