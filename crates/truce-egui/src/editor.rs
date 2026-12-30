@@ -439,7 +439,7 @@ struct EguiWindowHandler<P: Params + ?Sized> {
     /// without the editor and baseview fighting over the scale.
     host_driven_scale: bool,
     last_cursor_pos: egui::Pos2,
-    /// The pointer shape that the window has, `None` before the first frame.
+    /// The pointer shape that the window was last given, `None` when the next frame has to give it again.
     last_cursor: Option<baseview::MouseCursor>,
     /// Raised by the renderer's device-lost callback (or a swallowed render
     /// panic). Polled in `on_frame`, which rebuilds the renderer + recreates
@@ -1159,8 +1159,8 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
                         ButtonPressed, ButtonReleased, CursorEntered, CursorLeft, CursorMoved,
                         WheelScrolled,
                     };
-                    // The explicit `CursorEntered => Ignored` arm signals the
-                    // event was considered and intentionally ignored (vs.
+                    // `CursorEntered` only makes the next frame set the pointer
+                    // shape again, and is not forwarded to egui (vs.
                     // `CursorLeft` which we forward as `PointerGone`); the
                     // wildcard absorbs future baseview MouseEvent variants.
                     #[allow(clippy::match_same_arms)]
@@ -1176,6 +1176,8 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
                             #[allow(clippy::cast_possible_truncation)]
                             let pos = egui::pos2(position.x as f32, position.y as f32);
                             self.last_cursor_pos = pos;
+                            // The host or the system can have replaced the shape.
+                            self.last_cursor = None;
                             self.pending_events.push(egui::Event::PointerMoved(pos));
                             EventStatus::Captured
                         }
@@ -1232,7 +1234,10 @@ impl<P: Params + ?Sized + 'static> WindowHandler for EguiWindowHandler<P> {
                             });
                             EventStatus::Captured
                         }
-                        CursorEntered => EventStatus::Ignored,
+                        CursorEntered => {
+                            self.last_cursor = None;
+                            EventStatus::Ignored
+                        }
                         CursorLeft => {
                             self.pending_events.push(egui::Event::PointerGone);
                             EventStatus::Captured
